@@ -48,7 +48,7 @@
     "pino": "^9.6.0",
     "pino-http": "^10.4.0",
     "pino-std-serializers": "npm:^7.0.0",
-    "ws": "^8.21.0",
+    "ws": "^8.23.1",
     "yargs": "^17.7.2"
   },
   "scripts": {
