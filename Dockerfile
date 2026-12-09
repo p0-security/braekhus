@@ -5,23 +5,15 @@
 # source: https://github.com/nodejs/docker-node/blob/main/24/bookworm/Dockerfile
 # best practices: https://github.com/nodejs/docker-node/blob/main/docs/BestPractices.md
 
-# Build on the full Node image. Publish on Chainguard's slim Node runtime,
-# which ships Node, glibc, and Node's libraries and nothing else: no apt, perl,
-# GnuTLS, acl, npm, or busybox. The published runtime is Node 24.22.1.
-#
-# Why this base: the published image is mirrored into p0-prod Artifact
-# Registry and Vanta reports every finding Artifact Analysis sees there,
-# fixable or not. Debian-based images always carry glibc entries Debian will
-# not fix; the Chainguard slim image scans at zero and Chainguard patches it
-# on their side. The full Chainguard node image includes npm, which brings an
-# unfixable npm dependency finding, so the slim variant is the one to use.
+# Build on the full Node image. Publish on Chainguard's slim runtime to keep
+# build tools and npm out of the image that Artifact Analysis scans in p0-prod.
 #
 # The runtime has no shell, so every RUN step lives in the build stage and the
 # runtime stage is COPY only. Pulling cgr.dev needs Chainguard auth, which CI
 # gets keylessly from the p0-security-github OIDC identity (see docker.yaml).
 # Locally, `chainctl auth login` then `chainctl auth configure-docker`.
 ARG BUILD_BASE=node:24-bookworm@sha256:3d27e5c11e5786e309ec3e03f93ae536eb36e6e5eb3714d5eb3300a36157add0
-ARG RUN_BASE=cgr.dev/p0.dev/node:24.22.1-slim@sha256:73a0566416c83f797f3f1125bcfa05eb21bf75f7fa12547276948a0fb707837b
+ARG RUN_BASE=cgr.dev/p0.dev/node:24.24.0-slim@sha256:122fc624caa47382348934262cbefe71ebc88ca5436745c6794cabcbd96c2066
 FROM ${BUILD_BASE} AS build
 RUN corepack enable yarn && corepack prepare yarn@4.9.4 --activate
 
