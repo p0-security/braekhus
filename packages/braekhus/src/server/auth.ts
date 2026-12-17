@@ -34,23 +34,18 @@ export const validateAuth = async (
     throw new AuthorizationError();
   }
   const jwt = match[1];
-  const clientId = jose.decodeJwt(jwt).sub;
-  logger.debug({ clientId }, "Validating client ID");
-  if (!clientId) {
-    logger.debug({ clientId }, "Client ID not found");
-    throw new AuthorizationError();
-  }
-  const key = await publicKeyGetter(clientId);
-  if (!key) {
-    logger.debug({ clientId }, "Public key not found");
-    throw new AuthorizationError();
-  }
-  const jwk = await jose.importJWK(key as any, ALG);
+  // One error for every failure, so callers cannot probe which orgs and targets exist
   try {
+    const clientId = jose.decodeJwt(jwt).sub;
+    logger.debug({ clientId }, "Validating client ID");
+    if (!clientId) throw new Error("Client ID not found");
+    const key = await publicKeyGetter(clientId);
+    if (!key) throw new Error("Public key not found");
+    const jwk = await jose.importJWK(key as any, ALG);
     await jose.jwtVerify(jwt, jwk, { subject: clientId, audience: "p0.dev" });
-  } catch (error: any) {
-    logger.debug({ clientId, error }, "Error during verification");
+    return clientId;
+  } catch (error: unknown) {
+    logger.debug({ error }, "Error during verification");
     throw new AuthorizationError();
   }
-  return clientId;
 };

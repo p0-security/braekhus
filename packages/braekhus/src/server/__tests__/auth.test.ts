@@ -47,6 +47,23 @@ describe("validateAuth", () => {
     ).rejects.toBeInstanceOf(AuthorizationError);
   });
 
+  it("rejects a malformed token", async () => {
+    await expect(
+      validateAuth("Bearer not-a-jwt", async () => ({ kty: "EC" }))
+    ).rejects.toBeInstanceOf(AuthorizationError);
+  });
+
+  it("rejects when publicKeyGetter throws", async () => {
+    const { privateKey } = await jose.generateKeyPair("ES384");
+    const token = await signToken(privateKey, "ES384", "unknown-org:host:ssh");
+
+    await expect(
+      validateAuth(`Bearer ${token}`, async () => {
+        throw new Error("Org not found");
+      })
+    ).rejects.toBeInstanceOf(AuthorizationError);
+  });
+
   it("rejects when the Authorization header is missing", async () => {
     await expect(
       validateAuth(undefined, async () => ({ kty: "EC" }))
