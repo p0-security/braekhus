@@ -42,10 +42,17 @@ export const validateAuth = async (
     const key = await publicKeyGetter(clientId);
     if (!key) throw new Error("Public key not found");
     const jwk = await jose.importJWK(key as any, ALG);
-    await jose.jwtVerify(jwt, jwk, { subject: clientId, audience: "p0.dev" });
+    // The client signs a fresh token per connection, so a short max age limits replay
+    await jose.jwtVerify(jwt, jwk, {
+      subject: clientId,
+      audience: "p0.dev",
+      requiredClaims: ["exp", "iat"],
+      maxTokenAge: "5m",
+      clockTolerance: "2m",
+    });
     return clientId;
   } catch (error: unknown) {
-    logger.debug({ error }, "Error during verification");
+    logger.debug({ error, spammy: true }, "Error during verification");
     throw new AuthorizationError();
   }
 };

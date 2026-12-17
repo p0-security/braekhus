@@ -3,15 +3,20 @@ import { describe, expect, it } from "vitest";
 
 import { AuthorizationError, validateAuth } from "../auth.ts";
 
+const NOW = Math.floor(Date.now() / 1000);
+
+type Claims = { iat?: number; exp?: number };
+
+const VALID_CLAIMS: Claims = { iat: NOW, exp: NOW + 3600 };
+
 const signToken = async (
   privateKey: jose.KeyLike,
   alg: string,
-  clientId: string
+  clientId: string,
+  claims: Claims = VALID_CLAIMS
 ) =>
-  new jose.SignJWT({})
+  new jose.SignJWT(claims)
     .setProtectedHeader({ alg })
-    .setIssuedAt()
-    .setExpirationTime("1h")
     .setAudience("p0.dev")
     .setSubject(clientId)
     .sign(privateKey);
@@ -25,6 +30,34 @@ describe("validateAuth", () => {
     await expect(
       validateAuth(`Bearer ${token}`, async () => publicJwk)
     ).resolves.toBe("test-client");
+  });
+
+  it("accepts a token from a client whose clock is a minute fast", async () => {
+    const { publicKey, privateKey } = await jose.generateKeyPair("ES384");
+    const publicJwk = await jose.exportJWK(publicKey);
+    const token = await signToken(privateKey, "ES384", "test-client", {
+      iat: NOW + 60,
+      exp: NOW + 3660,
+    });
+
+    await expect(
+      validateAuth(`Bearer ${token}`, async () => publicJwk)
+    ).resolves.toBe("test-client");
+  });
+
+  it.each<[string, Claims]>([
+    ["has no exp", { iat: NOW }],
+    ["has no iat", { exp: NOW + 3600 }],
+    ["is older than the max token age", { iat: NOW - 600, exp: NOW + 3600 }],
+    ["is expired", { iat: NOW - 360, exp: NOW - 300 }],
+  ])("rejects a token that %s", async (_, claims) => {
+    const { publicKey, privateKey } = await jose.generateKeyPair("ES384");
+    const publicJwk = await jose.exportJWK(publicKey);
+    const token = await signToken(privateKey, "ES384", "test-client", claims);
+
+    await expect(
+      validateAuth(`Bearer ${token}`, async () => publicJwk)
+    ).rejects.toBeInstanceOf(AuthorizationError);
   });
 
   it("rejects a token signed by a different key than the one returned by publicKeyGetter", async () => {

@@ -38,6 +38,8 @@ let publicKey: jose.JWK;
 const authHeaders = async () => ({
   Authorization: `Bearer ${await new jose.SignJWT({})
     .setProtectedHeader({ alg: "ES384" })
+    .setIssuedAt()
+    .setExpirationTime("1h")
     .setSubject(CLIENT_ID)
     .setAudience("p0.dev")
     .sign(privateKey)}`,
