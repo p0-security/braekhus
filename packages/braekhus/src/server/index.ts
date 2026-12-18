@@ -27,7 +27,7 @@ import type {
   ForwardedResponse,
   PublicKeyGetter,
 } from "../types/index.ts";
-import { validateAuth } from "./auth.ts";
+import { closeOnAuthLoss, validateAuth } from "./auth.ts";
 import { NotFoundError } from "./error.ts";
 import { httpProxyApp } from "./proxy.ts";
 import { createDrain } from "./shutdown.ts";
@@ -233,10 +233,12 @@ export class JsonRpcServer {
     request: AuthenticatedIncomingMessage,
     socket: Duplex,
     head: Buffer,
-    authenticatedClientId: ClientId
+    authenticatedClientId: ClientId,
+    onOpen?: (ws: WebSocket) => void
   ) {
     request.authenticatedClientId = authenticatedClientId;
     this.#serverSocket.handleUpgrade(request, socket, head, (socket) => {
+      onOpen?.(socket);
       this.#serverSocket.emit("connection", socket, request);
     });
   }
@@ -432,7 +434,7 @@ export class JsonRpcApp {
 
     this.#httpServer.on("upgrade", (request, socket, head) => {
       (async () => {
-        const authenticatedClientId = await validateAuth(
+        const auth = await validateAuth(
           request.headers.authorization,
           publicKeyGetter
         );
@@ -440,7 +442,8 @@ export class JsonRpcApp {
           request,
           socket,
           head,
-          authenticatedClientId
+          auth.clientId,
+          (ws) => closeOnAuthLoss(ws, auth, publicKeyGetter)
         );
       })().catch((error: any) => {
         // Logged on every attempt from the braekhus proxy to connect, only log with debug level
