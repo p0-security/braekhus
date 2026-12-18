@@ -15,7 +15,7 @@
 ARG BUILD_BASE=node:24-bookworm@sha256:3d27e5c11e5786e309ec3e03f93ae536eb36e6e5eb3714d5eb3300a36157add0
 ARG RUN_BASE=cgr.dev/p0.dev/node:24.24.0-slim@sha256:122fc624caa47382348934262cbefe71ebc88ca5436745c6794cabcbd96c2066
 FROM ${BUILD_BASE} AS build
-RUN corepack enable yarn && corepack prepare yarn@4.9.4 --activate
+RUN corepack enable yarn && corepack prepare yarn@4.17.1 --activate
 
 WORKDIR /usr/src/app
 COPY .yarn.lock yarn.lock
@@ -37,7 +37,7 @@ RUN yarn workspaces focus @p0security/braekhus --production && yarn cache clean
 
 # Yarn 4 is a single JS file. Stage the release Corepack prepared above next to
 # the app so the runtime can start it with node (there is no corepack there).
-RUN cp /root/.cache/node/corepack/v1/yarn/4.9.4/yarn.js /usr/src/app/yarn.js
+RUN cp /root/.cache/node/corepack/v1/yarn/4.17.1/yarn.js /usr/src/app/yarn.js
 
 # The client shells out to jq for braekhus-response-jq-transform. Fetch a
 # current release, pinned by digest for each architecture, rather than relying
