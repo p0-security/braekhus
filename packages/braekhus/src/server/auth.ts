@@ -7,6 +7,8 @@ import type { PublicKeyGetter } from "../types/index.ts";
 const AUTH_PATTERN = /Bearer (.*)/;
 const ALG = "ES384";
 const KEY_CHECK_INTERVAL_MILLIS = 60_000;
+// Shared by the connect check and the tunnel check, so a token accepted at connect is not closed at once
+const CLOCK_TOLERANCE_SECONDS = 120;
 export const UNAUTHORIZED_CLOSE_CODE = 4001;
 
 const logger = createLogger({ name: "auth" });
@@ -60,7 +62,7 @@ export const validateAuth = async (
       audience: "p0.dev",
       requiredClaims: ["exp", "iat"],
       maxTokenAge: "5m",
-      clockTolerance: "2m",
+      clockTolerance: CLOCK_TOLERANCE_SECONDS,
     });
     if (!payload.exp) throw new Error("Token has no expiry");
     return {
@@ -87,8 +89,9 @@ export const verifyKeyUnchanged = async (
 };
 
 /**
- * Closes `ws` within about a minute after its token expires, or after its
- * client's key changes or is removed. A failed key lookup keeps the tunnel open.
+ * Closes `ws` within about a minute after its token expires, allowing for clock
+ * tolerance, or after its client's key changes or is removed. A failed key
+ * lookup keeps the tunnel open.
  */
 export const closeOnAuthLoss = (
   ws: {
@@ -108,7 +111,8 @@ export const closeOnAuthLoss = (
     });
     for (;;) {
       try {
-        if (Date.now() >= auth.exp * 1000) throw new AuthorizationError();
+        if (Date.now() >= (auth.exp + CLOCK_TOLERANCE_SECONDS) * 1000)
+          throw new AuthorizationError();
         await verifyKeyUnchanged(auth, publicKeyGetter);
       } catch (error: unknown) {
         if (error instanceof AuthorizationError) {

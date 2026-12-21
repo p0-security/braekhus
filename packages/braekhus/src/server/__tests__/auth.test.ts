@@ -127,8 +127,14 @@ describe("closeOnAuthLoss", () => {
   it.each<[string, number, CurrentKey, unknown[]]>([
     ["keeps a tunnel whose key is unchanged", 3600, async (key) => key, []],
     [
-      "closes a tunnel whose token expired",
+      "keeps a tunnel within the clock tolerance of its expiry",
       30,
+      async (key) => key,
+      [],
+    ],
+    [
+      "closes a tunnel whose token expired",
+      -90,
       async (key) => key,
       UNAUTHORIZED,
     ],
