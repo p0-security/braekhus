@@ -1,7 +1,19 @@
 import * as jose from "jose";
-import { describe, expect, it } from "vitest";
+import { EventEmitter } from "node:events";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { AuthorizationError, validateAuth } from "../auth.ts";
+import {
+  AuthorizationError,
+  UNAUTHORIZED_CLOSE_CODE,
+  closeOnAuthLoss,
+  validateAuth,
+} from "../auth.ts";
+
+// Fake timers do not reach node:timers/promises, so route its sleep through the global setTimeout
+vi.mock("node:timers/promises", () => ({
+  setTimeout: (millis: number) =>
+    new Promise((resolve) => setTimeout(resolve, millis)),
+}));
 
 const NOW = Math.floor(Date.now() / 1000);
 
@@ -29,7 +41,7 @@ describe("validateAuth", () => {
 
     await expect(
       validateAuth(`Bearer ${token}`, async () => publicJwk)
-    ).resolves.toBe("test-client");
+    ).resolves.toMatchObject({ clientId: "test-client" });
   });
 
   it("accepts a token from a client whose clock is a minute fast", async () => {
@@ -42,7 +54,7 @@ describe("validateAuth", () => {
 
     await expect(
       validateAuth(`Bearer ${token}`, async () => publicJwk)
-    ).resolves.toBe("test-client");
+    ).resolves.toMatchObject({ clientId: "test-client" });
   });
 
   it.each<[string, Claims]>([
@@ -101,5 +113,71 @@ describe("validateAuth", () => {
     await expect(
       validateAuth(undefined, async () => ({ kty: "EC" }))
     ).rejects.toBeInstanceOf(AuthorizationError);
+  });
+});
+
+describe("closeOnAuthLoss", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  const UNAUTHORIZED = [[UNAUTHORIZED_CLOSE_CODE, "Unauthorized"]];
+
+  type CurrentKey = (key: jose.JWK, rotatedKey: jose.JWK) => Promise<unknown>;
+
+  it.each<[string, number, CurrentKey, unknown[]]>([
+    ["keeps a tunnel whose key is unchanged", 3600, async (key) => key, []],
+    [
+      "keeps a tunnel within the clock tolerance of its expiry",
+      30,
+      async (key) => key,
+      [],
+    ],
+    [
+      "closes a tunnel whose token expired",
+      -90,
+      async (key) => key,
+      UNAUTHORIZED,
+    ],
+    [
+      "closes a tunnel whose key was rotated",
+      3600,
+      async (_, rotatedKey) => rotatedKey,
+      UNAUTHORIZED,
+    ],
+    [
+      "closes a tunnel whose key was removed",
+      3600,
+      async () => undefined,
+      UNAUTHORIZED,
+    ],
+    [
+      "keeps a tunnel when the key lookup fails",
+      3600,
+      async () => {
+        throw new Error("Firestore unavailable");
+      },
+      [],
+    ],
+  ])("%s", async (_, expiresInSeconds, currentKey, expectedCloses) => {
+    const { publicKey } = await jose.generateKeyPair("ES384");
+    const key = await jose.exportJWK(publicKey);
+    const rotatedKey = await jose.exportJWK(
+      (await jose.generateKeyPair("ES384")).publicKey
+    );
+    const ws = Object.assign(new EventEmitter(), { close: vi.fn() });
+
+    closeOnAuthLoss(
+      ws,
+      {
+        clientId: "test-client",
+        exp: Math.floor(Date.now() / 1000) + expiresInSeconds,
+        thumbprint: await jose.calculateJwkThumbprint(key),
+      },
+      () => currentKey(key, rotatedKey)
+    );
+    // The first check runs within one interval, the second one interval later
+    await vi.advanceTimersByTimeAsync(120_000);
+
+    expect(ws.close.mock.calls).toEqual(expectedCloses);
   });
 });
